@@ -1,11 +1,19 @@
 /**
  * @jinngoo/dsh-conversation-width 的 Client 半边。
  *
- * 宽度轴 `--dsh-chat-content-width` 由会话主体元素自己声明（ui-conversation 的 `.body`，
- * 即带 `[data-conversation-content]` 的那个元素），所以从 `:root`/`body` 设值无效。
- * 本插件改用更高优先级的样式表规则覆盖（0-1-1 > 0-1-0），不需要 `!important`，
- * 也不向组件外写 DOM。值取 `min(<px>, 100%)`：该变量被正文列、输入卡片、用户气泡、
- * ≥4 列表格破列多处消费，各自解析自己的 100%，超大值只会退化成「铺满」而不会撑破任何一处。
+ * 宽度轴由会话主体元素自己声明（ui-conversation 的 `.body`，即带 `[data-conversation-content]`
+ * 的那个元素），所以从 `:root`/`body` 设值无效。DSH 0.3.0-rc.2 里该元素先算
+ * `--dsh-chat-content-width-resolved: var(--dsh-chat-user-width, clamp(680px, 列宽×0.64, 880px))`
+ * （注册为 `<length>`、不继承），再声明 `--dsh-chat-content-width: var(--…-resolved)`：
+ * 正文列、输入卡片、用户气泡等继承后者；主体自己的 end-reserve 计算（会话面板停靠让位）
+ * 只读前者，而会话面板的探针又用 `--dsh-chat-content-width` 镜像同一套算式。所以只覆盖
+ * `--dsh-chat-content-width` 会让两套算式看到不同宽度，面板停靠时可能压住正文列。
+ *
+ * 本插件用更高优先级的样式表规则把两个轴一起固定为滑杆值（0-1-1 > 0-1-0），不需要
+ * `!important`，也不写宿主行内 `--dsh-chat-user-width`。值写成纯 px 而不是
+ * `min(<px>, 100%)`：`--dsh-chat-content-width-resolved` 注册为 `<length>`，带百分比的
+ * `min()` 对它无效。宽度消费方都用 `width: 100%` / 百分比上限兜底，固定值超过可用宽度时
+ * 自然退化成「铺满」而不会撑破任何一处。
  *
  * 规则只在固定模式存在；自动模式移除规则，恢复 Harness 默认宽度与内置拖拽手柄。
  * 固定模式下隐藏手柄，因为它们写的行内 `--dsh-chat-user-width` 已被覆盖，拖了没有反应。
@@ -120,11 +128,17 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 生成全局宽度轴规则；自动模式返回空串。 */
+    /**
+     * 生成全局宽度轴规则；自动模式返回空串。
+     * 两个轴都写：`-resolved` 是 0.3.0-rc.2 的注册长度属性（end-reserve / 面板停靠算式读它），
+     * `--dsh-chat-content-width` 是继承给正文与输入卡片的别名（面板探针也读它）。
+     */
     function axisCss(state) {
       if (!state.enabled) return ''
-      return 'html [data-conversation-content]{--dsh-chat-content-width:min('
-        + state.value + 'px,100%)}'
+      const width = state.value + 'px'
+      return 'html [data-conversation-content]{'
+        + '--dsh-chat-content-width-resolved:' + width + ';'
+        + '--dsh-chat-content-width:' + width + '}'
         + 'html [data-width-handle]{display:none}'
     }
 
