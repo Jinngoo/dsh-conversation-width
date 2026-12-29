@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "DSH Web UI 插件：加宽会话内容列，并在输入框下方给出宽度滑杆（不装也能用内置拖拽手柄）。Widens the Harness Web conversation content column and adds a width slider under the composer.",
   "author": "Jinngoo <jinngoo@qq.com> (https://github.com/Jinngoo)",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Jinngoo/dsh-conversation-width.git"

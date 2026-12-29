@@ -283,3 +283,9 @@ html [data-width-handle]{display:none}
     （如子代理侧栏聊天，`packages/client/ui-subagent/src/client/sidebar-chat/index.tsx:145` 的
     `variant: 'embedded'`）也会被固定宽度覆盖，而不是保留其 `min(100% - 32px, 920px)`
     （`ConversationRoot.module.css:393-399`）。主会话之外的显示如需严格隔离，需要宿主提供区分主/内嵌的属性。
+
+## 许可
+
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
+本项目采用 **MIT + No Capture License（MITNC-1.1）**，属于 source-available（非 OSI 开源）许可证。完整条款见 [LICENSE](LICENSE)。
