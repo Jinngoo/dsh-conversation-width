@@ -2,21 +2,30 @@
  * @jinngoo/dsh-conversation-width 的 Client 半边。
  *
  * 宽度轴由会话主体元素自己声明（ui-conversation 的 `.body`，即带 `[data-conversation-content]`
- * 的那个元素），所以从 `:root`/`body` 设值无效。DSH 0.3.0-rc.2 里该元素先算
+ * 的那个元素），所以从 `:root` 设值无效。DSH 0.4.0-rc.1 里该元素先算
  * `--dsh-chat-content-width-resolved: var(--dsh-chat-user-width, clamp(680px, 列宽×0.64, 880px))`
  * （注册为 `<length>`、不继承），再声明 `--dsh-chat-content-width: var(--…-resolved)`：
- * 正文列、输入卡片、用户气泡等继承后者；主体自己的 end-reserve 计算（会话面板停靠让位）
- * 只读前者，而会话面板的探针又用 `--dsh-chat-content-width` 镜像同一套算式。所以只覆盖
+ * 正文列（`.column` 的 max-width）与输入卡片等消费后者；主体自己的 end-reserve 计算（会话面板
+ * 停靠让位）只读前者，而会话面板的探针又用 `--dsh-chat-content-width` 镜像同一套算式。所以只覆盖
  * `--dsh-chat-content-width` 会让两套算式看到不同宽度，面板停靠时可能压住正文列。
  *
- * 本插件用更高优先级的样式表规则把两个轴一起固定为滑杆值（0-1-1 > 0-1-0），不需要
- * `!important`，也不写宿主行内 `--dsh-chat-user-width`。值写成纯 px 而不是
- * `min(<px>, 100%)`：`--dsh-chat-content-width-resolved` 注册为 `<length>`，带百分比的
- * `min()` 对它无效。宽度消费方都用 `width: 100%` / 百分比上限兜底，固定值超过可用宽度时
- * 自然退化成「铺满」而不会撑破任何一处。
+ * 0.4.0-rc.1 起 Chat 消息列会给列内内容重置这两个变量（ui-chat 的 `.column > * { --dsh-chat-content-width:
+ * initial; --dsh-composer-card-max-width: initial }`），因此正文内 slot 里的 `var()` 只能取回退值。
+ * 这不影响本插件：本插件不渲染进消息列（控件在 conversation.composer.dock），而是用更高优先级的
+ * 样式表规则直接覆盖主体上的轴（0-1-1 > 0-1-0）；`.column` 自己的 max-width 仍读主体继承下来的
+ * `--dsh-chat-content-width`，输入卡片也仍在消息列之外读 `--dsh-composer-card-max-width`。输入区
+ * 本身在 0.4 也重置了这两个变量（InputBar 的 `.card > …` / `.dock`），但本控件不读它们。
+ *
+ * 0.4 的用户气泡改读 `--dsh-chat-bubble-max-width`（MessageItem：`max(70.2%, calc(…-min × 0.702))`）。
+ * 主会话里 `70.2%` 在使用处按列宽解析，列被加宽后气泡自然等比变宽；本插件同时按宿主同一公式重设
+ * 该变量，让内嵌 occurrence（其 `.embeddedBody` 原本把气泡上限按旧列宽 880px 写死）也跟随加宽后的列。
+ *
+ * 两个长度轴写成纯 px 而不是 `min(<px>, 100%)`：`--dsh-chat-content-width-resolved` 注册为
+ * `<length>`，带百分比的 `min()` 对它无效；气泡上限是比例上限，保留宿主公式里的 `70.2%`。宽度消费方
+ * 都用 `width: 100%` / `max-width` / 百分比上限兜底，固定值超过可用宽度时自然退化成「铺满」而不会撑破。
  *
  * 规则只在固定模式存在；自动模式移除规则，恢复 Harness 默认宽度与内置拖拽手柄。
- * 固定模式下隐藏手柄，因为它们写的行内 `--dsh-chat-user-width` 已被覆盖，拖了没有反应。
+ * 固定模式下隐藏手柄，因为它们写的行内 `--dsh-chat-user-width` 不再决定宽度（消费它的两个轴已被覆盖），拖了没有反应。
  */
 window.__ModuleLoader__.load({
   id: '@jinngoo/dsh-conversation-width',
@@ -130,15 +139,18 @@ window.__ModuleLoader__.load({
 
     /**
      * 生成全局宽度轴规则；自动模式返回空串。
-     * 两个轴都写：`-resolved` 是 0.3.0-rc.2 的注册长度属性（end-reserve / 面板停靠算式读它），
-     * `--dsh-chat-content-width` 是继承给正文与输入卡片的别名（面板探针也读它）。
+     * 两个长度轴都写：`-resolved` 是注册长度属性（end-reserve / 面板停靠算式读它），
+     * `--dsh-chat-content-width` 是给正文列与输入卡片的别名（面板探针也读它）。
+     * 第三个是气泡上限：宿主在 0.4 让用户气泡读它，这里按宿主主会话的同一公式重设，使内嵌
+     * occurrence 也跟随被覆盖的内容宽度（主会话上与宿主声明等价）。
      */
     function axisCss(state) {
       if (!state.enabled) return ''
       const width = state.value + 'px'
       return 'html [data-conversation-content]{'
         + '--dsh-chat-content-width-resolved:' + width + ';'
-        + '--dsh-chat-content-width:' + width + '}'
+        + '--dsh-chat-content-width:' + width + ';'
+        + '--dsh-chat-bubble-max-width:max(70.2%,calc(var(--dsh-chat-content-width-min) * 0.702))}'
         + 'html [data-width-handle]{display:none}'
     }
 

@@ -3,12 +3,14 @@
  * 运行：node tests/client-render.check.mjs
  *       DSH_CHECKOUT=<checkout 根目录> 可覆盖默认的 E:/Work/Git/deepseek-harness
  *
- * 针对 DSH 0.3.0-rc.2 的契约：
+ * 针对 DSH 0.4.0-rc.1 的契约：
  *  - 模块装载：window.__ModuleLoader__.load({ id, factory })；plugin.inject = ['slots', 'locale']。
  *  - 槽位：conversation.composer.dock 的 register options（name/id/order）。
  *  - 本地化：locale.register(ns, 'zh'|'en', dict) 与 locale.bind(ns)。
  *  - 宽度轴：固定模式同时写 --dsh-chat-content-width-resolved 与 --dsh-chat-content-width（纯 px），
- *    并隐藏 [data-width-handle]；自动模式不输出任何轴规则。
+ *    并按 0.4 的新公式重设气泡上限 --dsh-chat-bubble-max-width（70.2% / content-width-min），
+ *    并隐藏 [data-width-handle]；自动模式不输出任何轴规则。消息列重置变量后的真实级联结果见
+ *    tests/width-axis.browser.check.mjs。
  *  - 偏好：localStorage 读写、滑杆域吸附、多个挂载实例共享同一份 store。
  *
  * 这里只做无浏览器检查；真实 Chromium 里的级联/宽度结果见 tests/width-axis.browser.check.mjs。
@@ -130,9 +132,10 @@ check(html1.includes('value="1600"'), '默认滑杆值是 1600', html1.match(/va
 check(html1.includes('aria-label="会话内容列宽度"'), '滑杆 aria-label 走本地化字典')
 check(html1.includes('title="拖动即固定为该宽度，不必再拖正文两侧的手柄"'), '滑杆 title 走本地化字典')
 check(html1.includes('aria-pressed="true"') && html1.includes('>1600px</button>'), '模式按钮显示当前固定宽度 1600px 且 aria-pressed=true')
-check(/html \[data-conversation-content\]\{--dsh-chat-content-width-resolved:1600px;--dsh-chat-content-width:1600px\}/.test(axis1), '固定模式同时写 resolved 与 content-width 轴，值为纯 px', axis1)
+check(/html \[data-conversation-content\]\{--dsh-chat-content-width-resolved:1600px;--dsh-chat-content-width:1600px;--dsh-chat-bubble-max-width:max\(70\.2%,calc\(var\(--dsh-chat-content-width-min\) \* 0\.702\)\)\}/.test(axis1), '固定模式同时写 resolved / content-width（纯 px）与 0.4 气泡上限公式', axis1)
 check(axis1.includes('html [data-width-handle]{display:none}'), '固定模式隐藏 [data-width-handle]')
-check(!axis1.includes('min(') && !axis1.includes('100%'), '轴规则不含百分比（-resolved 注册为 <length>）', axis1)
+check(!/--dsh-chat-content-width(?:-resolved)?:[^;}]*[%]/.test(axis1) && !axis1.includes('min('), '两个注册长度轴不含百分比 / min()；只有气泡上限按宿主公式使用 70.2%', axis1)
+check(axis1.includes('--dsh-chat-bubble-max-width:max(70.2%,calc(var(--dsh-chat-content-width-min) * 0.702))'), '气泡上限按宿主公式跟随列宽（max(70.2%, content-width-min × 0.702)）', axis1)
 
 const dockEl = registry.current.Component()
 const { store, t } = dockEl.props
@@ -144,7 +147,7 @@ store.update({ value: 1080 })
 check(store.get().value === 1080, 'store 更新到 1080')
 check(storage.getItem('dsh.conversationWidth.value') === '1080' && storage.getItem('dsh.conversationWidth.enabled') === '1', 'localStorage 写入值和启用标志', JSON.stringify(storage.dump()))
 const html2 = render(registry.current)
-check(html2.includes('>1080px</button>') && /--dsh-chat-content-width-resolved:1080px;--dsh-chat-content-width:1080px/.test(axisRuleOf(html2)), '重渲染后按钮与轴规则都是 1080px')
+check(html2.includes('>1080px</button>') && /--dsh-chat-content-width-resolved:1080px;--dsh-chat-content-width:1080px;--dsh-chat-bubble-max-width:max\(70\.2%/.test(axisRuleOf(html2)), '重渲染后按钮与两个长度轴都是 1080px，气泡上限公式仍在')
 
 // ---- 场景 2b：读取持久化偏好时吸附滑杆域 / 步长（与滑杆 onChange 共用 clampWidth） -------------------------
 const clamped = (raw) => boot({ storage: makeStorage({ 'dsh.conversationWidth.value': raw }) }).registry.current.Component().props.store.get().value

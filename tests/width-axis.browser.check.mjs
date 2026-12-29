@@ -1,11 +1,15 @@
 /**
- * 真实 Chromium 级联检查（可选）：把 DSH 0.3.0-rc.2 的宿主宽度轴规则（直接从 checkout 的
- * ConversationRoot.module.css / ChatView.module.css / InputBar.module.css / SessionPanel.module.css
- * 提取，规则缺失会直接失败）与本插件 client.js 实际渲染出的 <style> 放进同一个页面，验证：
+ * 真实 Chromium 级联检查（可选）：把 DSH 0.4.0-rc.1 的宿主宽度轴规则（直接从 checkout 的
+ * ConversationRoot.module.css / ChatView.module.css / MessageItem.module.css / InputBar.module.css /
+ * SessionPanel.module.css 提取，规则缺失会直接失败）与本插件 client.js 实际渲染出的 <style> 放进
+ * 同一个页面，验证：
  *  - 固定 1600px 时正文列真的变宽到 1600px（宿主默认为 880px），输入卡片 max-width 同步变成 1632px；
  *  - `--dsh-chat-content-width-resolved` 与 `--dsh-chat-content-width` 同步固定，会话面板停靠让位
  *    （--dsh-chat-end-inset）算出的 296px 与面板探针读到的宽度一致，面板不再压住正文列；
- *  - 自动模式去掉插件规则后恢复宿主默认宽度与拖拽手柄。
+ *  - 0.4 新语义：消息列直接子级的 `--dsh-chat-content-width` / `--dsh-composer-card-max-width` 被重置，
+ *    但 `.column` 自己的 max-width 仍读主体继承值；用户气泡改读 `--dsh-chat-bubble-max-width`，在固定
+ *    1600px 下按 70.2% 等比变宽为 1123.2px；内嵌 occurrence 的气泡上限也跟随被覆盖的列；
+ *  - 自动模式去掉插件规则后恢复宿主默认宽度、气泡比例与拖拽手柄。
  *
  * 依赖（都不写入本包 package.json，只从 DSH checkout 解析）：
  *  - playwright-core：<DSH_CHECKOUT>/node_modules/.pnpm；
@@ -67,7 +71,7 @@ try {
   skip(`启动浏览器失败：${error instanceof Error ? error.message : String(error)}`)
 }
 
-// ---- 1) 从 checkout 提取宿主规则（0.3.0-rc.2） ------------------------------------------------
+// ---- 1) 从 checkout 提取宿主规则（0.4.0-rc.1） ------------------------------------------------
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 /** 把 CSS Modules 的 `:global(...)` 外壳去掉；内部允许再嵌一层括号（如 `:not(...)`）。 */
 const stripGlobal = (css) => {
@@ -119,49 +123,57 @@ function topLevelRules(rawCss) {
 
 const convCss = read('packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css')
 const chatCss = read('packages/client/ui-chat/src/client/chat/ChatView.module.css')
+const messageCss = read('packages/client/ui-chat/src/client/chat/MessageItem.module.css')
 const inputCss = read('packages/client/ui-conversation/src/client/skeleton/InputBar.module.css')
 const panelCss = read('packages/client/ui-session-panel/src/client/SessionPanel.module.css')
 const convRules = topLevelRules(convCss)
 const chatRules = topLevelRules(chatCss)
+const messageRules = topLevelRules(messageCss)
 const inputRules = topLevelRules(inputCss)
 const panelRules = topLevelRules(panelCss)
 
 const pick = (rules, head, label) => {
   const rule = rules.find(entry => entry.head === head)
   if (rule === undefined) {
-    failures.push(`宿主 CSS 中找不到规则 ${label ?? head}（检查 DSH_CHECKOUT 是否为 0.3.0-rc.2）`)
+    failures.push(`宿主 CSS 中找不到规则 ${label ?? head}（检查 DSH_CHECKOUT 是否为 0.4.0-rc.1）`)
     console.log('FAIL 提取宿主规则', label ?? head)
     return ''
   }
   return `${rule.head} {${rule.body}}`
 }
 
-// 宽度轴：ConversationRoot.module.css:459-598 —— 注册属性、.body 的轴与 end-reserve 算式、手柄、scrollport、嵌入覆盖。
+// 宽度轴：ConversationRoot.module.css:450-634 —— 注册属性、.body 的轴 / 气泡上限 / end-reserve 算式、scrollport、嵌入覆盖。
 const hostParts = [
   pick(convRules, '@property --dsh-conversation-column-width'),
   pick(convRules, '@property --dsh-conversation-viewport-width'),
   pick(convRules, '@property --dsh-chat-user-width'),
   pick(convRules, '@property --dsh-chat-content-width-resolved'),
+  pick(convRules, '@property --dsh-chat-content-width-min'),
   pick(convRules, '@property --dsh-chat-end-reserve-max'),
   pick(convRules, '@property --dsh-chat-end-reserve'),
   pick(convRules, '@property --dsh-chat-end-inset-resolved'),
   pick(convRules, '@property --dsh-chat-end-inset'),
   pick(convRules, '.body'),
   pick(convRules, '.scrollBody'),
+  pick(convRules, '.embeddedBody'),
   pick(convRules, '.widthHandle'),
-  // 消费者：ChatView.module.css:79-85（正文列）、InputBar.module.css:54-…（输入卡片）、ChatView.module.css:422-436（aside gutter）
+  // 消费者：ChatView.module.css:80-95（正文列 + 0.4 对列内内容的变量重置）、
+  // MessageItem.module.css:10-21（用户气泡上限）、InputBar.module.css:54-63（输入卡片）、
+  // ChatView.module.css:449-463（aside gutter）。
   pick(chatRules, '.column'),
+  pick(chatRules, '.column > *', '.column > *（列内重置两个宽度变量）'),
+  pick(messageRules, '.userStack', 'MessageItem.userStack（气泡上限消费 --dsh-chat-bubble-max-width）'),
   pick(inputRules, '.card'),
   pick(chatRules, '.asideSlot'),
-  // 会话面板停靠：SessionPanel.module.css:12-18 的尺寸常量、:23-27 的阶跃属性、:44-50 的探针阶跃、:58-60 的 reserve 请求、:138-150 的探针布局。
-  pick(panelRules, '[data-conversation-content], .panel, .dockProbe', 'SessionPanel 尺寸常量'),
+  // 会话面板停靠：SessionPanel.module.css:14-18 的尺寸常量（:root）、:23-27 的阶跃属性、:44-50 的探针阶跃、:58-60 的 reserve 请求、:138-150 的探针布局。
+  pick(panelRules, ':root', 'SessionPanel 尺寸常量'),
   pick(panelRules, '@property --dsh-session-panel-reserve-room'),
   pick(panelRules, "[data-conversation-content]:not([data-conversation-variant='embedded']) .dockProbe", '面板探针阶跃'),
-  pick(panelRules, '[data-conversation-content]:has(.dockProbe[data-session-panel-reserve])', '面板 reserve 请求'),
+  pick(panelRules, '[data-conversation-content][data-session-panel-reserve]', '面板 reserve 请求'),
   pick(panelRules, '.dockProbe', '.dockProbe 布局规则'),
 ]
 if (failures.length > 0) {
-  console.log('\n宿主 CSS 契约不匹配，无法继续。请检查 DSH checkout 版本是否为 0.3.0-rc.2。')
+  console.log('\n宿主 CSS 契约不匹配，无法继续。请检查 DSH checkout 版本是否为 0.4.0-rc.1。')
   await browser.close()
   process.exit(1)
 }
@@ -217,19 +229,25 @@ check(axisOf(auto.render()) === '', '插件自动模式不输出轴规则')
 
 // ---- 3) 在真实 Chromium 里量 ------------------------------------------------------------------
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
-const fixture = (rule, { width = 2000, reserve = true } = {}) => `<!doctype html><html><head><meta charset="utf-8"><style>
+const fixture = (rule, { width = 2000, reserve = true, variant = 'main' } = {}) => `<!doctype html><html><head><meta charset="utf-8"><style>
   html, body { margin: 0; padding: 0; }
   ${HOST_CSS}
   ${HOST_LAYOUT_CSS}
   .body { width: ${width}px; height: 800px; }
 </style><style id="plugin">${rule}</style></head><body>
-  <div class="body" data-conversation-content data-conversation-variant="main"
+  <div class="body${variant === 'embedded' ? ' embeddedBody' : ''}" data-conversation-content data-conversation-variant="${variant}" ${reserve ? 'data-session-panel-reserve' : ''}
        style="--dsh-conversation-column-width:${width}px;--dsh-conversation-viewport-width:${width}px">
     <div class="scrollBody" data-conversation-scroll>
       <!-- 对应宿主 ChatView 的 frame：宽度 = scrollBody 内容盒（可视宽 - end inset），asideSlot 的负 margin
            把侧边层向外伸过 inset，所以 100cqw 等于滚动容器的 clientWidth（与真实布局的探针基准一致）。 -->
       <div id="frame" style="position: relative">
-        <div class="column" id="column"><div style="height: 20px"></div></div>
+        <!-- #flow 是 .column 的直接子级：0.4 在这里重置两个宽度变量；气泡在它里面，仍继承 .body 的
+             --dsh-chat-bubble-max-width，并按自己的 containing block（#flow）解析其中的 70.2%。 -->
+        <div class="column" id="column">
+          <div id="flow">
+            <div class="userStack" id="bubble"><span style="white-space: nowrap">user bubble</span></div>
+          </div>
+        </div>
         <div class="card" id="card" style="height: 20px">card</div>
         <div class="asideSlot"><span class="dockProbe" data-session-panel-probe ${reserve ? 'data-session-panel-reserve' : ''}></span></div>
       </div>
@@ -245,6 +263,8 @@ const measure = async (rule, opts) => {
     const body = document.querySelector('.body')
     const scroll = document.querySelector('.scrollBody')
     const column = document.querySelector('#column')
+    const flow = document.querySelector('#flow')
+    const bubble = document.querySelector('#bubble')
     const card = document.querySelector('#card')
     const probe = document.querySelector('.dockProbe')
     const handle = document.querySelector('[data-width-handle]')
@@ -259,6 +279,12 @@ const measure = async (rule, opts) => {
       endInset: cs.getPropertyValue('--dsh-chat-end-inset').trim(),
       columnWidth: num(column.getBoundingClientRect().width),
       columnMaxWidth: getComputedStyle(column).maxWidth,
+      flowWidth: num(flow.getBoundingClientRect().width),
+      flowContentWidth: getComputedStyle(flow).getPropertyValue('--dsh-chat-content-width').trim(),
+      flowComposerMax: getComputedStyle(flow).getPropertyValue('--dsh-composer-card-max-width').trim(),
+      flowBubbleMax: getComputedStyle(flow).getPropertyValue('--dsh-chat-bubble-max-width').trim(),
+      bubbleWidth: num(bubble.getBoundingClientRect().width),
+      bubbleMaxWidth: getComputedStyle(bubble).maxWidth,
       cardMaxWidth: getComputedStyle(card).maxWidth,
       scrollPaddingEnd: getComputedStyle(scroll).paddingInlineEnd,
       probeRoom: getComputedStyle(probe).getPropertyValue('--dsh-session-panel-reserve-room').trim(),
@@ -276,6 +302,9 @@ const measure = async (rule, opts) => {
 const base = await measure('', { width: 2000 })
 check(base.columnWidth === 880, '基线：正文列按宿主默认 880px', JSON.stringify(base))
 check(base.cardMaxWidth === '912px', '基线：输入卡片 max-width = 880 + 32 = 912px', base.cardMaxWidth)
+check(base.flowContentWidth === '' && base.flowComposerMax === '', '0.4 语义：消息列直接子级里两个宽度变量都被重置（列内 var() 只能取回退值）', JSON.stringify({ contentWidth: base.flowContentWidth, composerMax: base.flowComposerMax }))
+check(base.flowBubbleMax.includes('70.2%'), '0.4 语义：气泡上限变量未被消息列重置，仍从主体继承', base.flowBubbleMax)
+check(Math.abs(base.bubbleWidth - base.columnWidth * 0.702) <= 1, '基线：用户气泡按宿主 0.4 公式 = 列宽 × 70.2%（880 × 0.702 = 617.76px）', JSON.stringify({ bubbleWidth: base.bubbleWidth, bubbleMaxWidth: base.bubbleMaxWidth }))
 check(base.handleDisplay !== 'none', '基线：拖拽手柄可见', base.handleDisplay)
 check(base.endInset === '0px' && base.probeWidth === 1, '基线：面板能停靠且不需要正文让位（inset 0，探针 1px）', JSON.stringify({ endInset: base.endInset, probeWidth: base.probeWidth, probeRoom: base.probeRoom }))
 
@@ -285,6 +314,9 @@ check(fixed.columnWidth === 1600, '固定模式：正文列实际宽 1600px', JS
 check(fixed.cardMaxWidth === '1632px', '固定模式：输入卡片 max-width = 1600 + 32 = 1632px', fixed.cardMaxWidth)
 check(fixed.handleDisplay === 'none', '固定模式：拖拽手柄隐藏', fixed.handleDisplay)
 check(fixed.resolved === '1600px' && fixed.contentWidth === '1600px', '固定模式：resolved 与 content-width 两个轴都钉到 1600px', JSON.stringify({ resolved: fixed.resolved, contentWidth: fixed.contentWidth }))
+check(fixed.flowWidth === fixed.columnWidth && fixed.flowContentWidth === '' && fixed.flowComposerMax === '', '固定模式：消息列子级仍被重置，但 #flow 实际占满 1600px 的列', JSON.stringify({ flowWidth: fixed.flowWidth, flowContentWidth: fixed.flowContentWidth, flowComposerMax: fixed.flowComposerMax }))
+check(Math.abs(fixed.bubbleWidth - fixed.columnWidth * 0.702) <= 1, '固定模式：用户气泡改读 --dsh-chat-bubble-max-width 后仍随列等比变宽（1600 × 0.702 = 1123.2px）', JSON.stringify({ bubbleWidth: fixed.bubbleWidth, bubbleMaxWidth: fixed.bubbleMaxWidth, bubbleVar: fixed.flowBubbleMax }))
+check(fixed.bubbleWidth > base.bubbleWidth + 400, '固定模式：气泡实际宽度比基线明显变宽（不只是正文列变宽）', JSON.stringify({ base: base.bubbleWidth, fixed: fixed.bubbleWidth }))
 check(fixed.endInset === '296px', '固定模式：2000px 视口下面板让位 296px（2*(348-(2000-1600)/2)）', fixed.endInset)
 check(fixed.scrollPaddingEnd === '296px', '固定模式：scrollBody 真的拿到 padding-inline-end 296px', fixed.scrollPaddingEnd)
 check(fixed.probeRoom === '1px' && fixed.probeWidth === 1, '固定模式：面板探针认为可以停靠（与主体算式一致）', JSON.stringify({ probeRoom: fixed.probeRoom, probeWidth: fixed.probeWidth }))
@@ -306,15 +338,23 @@ check(wide.columnWidth === 1600 && wide.endInset === '0px' && wide.probeWidth ==
 // 3d) 窄视口 1300px：固定值 1600 仍由 width:100% 兜底铺满，不横向溢出。
 const narrow = await measure(newRule, { width: 1300 })
 check(narrow.columnWidth > 1200 && narrow.columnWidth < 1300, '窄视口 1300px：固定 1600px 退化成铺满（列宽 ≈ 内容区宽，不撑破）', JSON.stringify(narrow))
+check(Math.abs(narrow.bubbleWidth - narrow.columnWidth * 0.702) <= 1, '窄视口：气泡仍按列宽 × 70.2% 等比收缩', JSON.stringify({ bubbleWidth: narrow.bubbleWidth, columnWidth: narrow.columnWidth }))
 check(narrow.overflowX <= 0, '窄视口：无横向溢出', String(narrow.overflowX))
 check(narrow.probeRoom === '0px' && narrow.probeWidth === 0, '窄视口：面板探针判定无停靠空间（0px）', JSON.stringify({ probeRoom: narrow.probeRoom, probeWidth: narrow.probeWidth }))
 
-// 3e) 自动模式：恢复宿主默认。
+// 3e) 内嵌 occurrence：.embeddedBody 原本把内容宽度 / 气泡上限按 880px 写死；插件的规则优先级更高，
+// 两者都跟随被覆盖的列（气泡吃宿主公式的下限 680 × 0.702 = 477.36px）。
+const embedded = await measure(newRule, { width: 600, variant: 'embedded', reserve: false })
+check(embedded.columnMaxWidth === '1600px' && embedded.columnWidth > 570 && embedded.columnWidth < 600, '内嵌固定模式：内容列上限被覆盖为 1600px 并铺满 600px 嵌入容器（盖过 .embeddedBody 的 min(100%-32px,880px)）', JSON.stringify(embedded))
+check(Math.abs(embedded.bubbleWidth - 680 * 0.702) <= 1, '内嵌固定模式：气泡上限跟随宿主主会话公式（600px 列下吃 680 × 0.702 下限，不被旧 880 上限卡住）', JSON.stringify({ bubbleWidth: embedded.bubbleWidth, bubbleMaxWidth: embedded.bubbleMaxWidth, bubbleVar: embedded.flowBubbleMax }))
+
+// 3f) 自动模式：恢复宿主默认。
 const restored = await measure(axisOf(auto.render()), { width: 2000 })
 check(restored.columnWidth === 880 && restored.handleDisplay !== 'none', '自动模式：恢复宿主默认 880px 与手柄', JSON.stringify(restored))
 check(restored.resolved === base.resolved && restored.endInset === base.endInset, '自动模式：轴数值与基线完全一致', JSON.stringify({ resolved: restored.resolved, base: base.resolved, endInset: restored.endInset }))
+check(Math.abs(restored.bubbleWidth - base.bubbleWidth) <= 1, '自动模式：气泡上限与基线一致', JSON.stringify({ base: base.bubbleWidth, restored: restored.bubbleWidth }))
 
-// 3f) 对照：旧规则（只覆盖 content-width）——两个轴不一致，resolved 仍为 880px，面板让位不生效。
+// 3g) 对照：旧规则（只覆盖 content-width）——两个轴不一致，resolved 仍为 880px，面板让位不生效。
 const legacy = await measure(OLD_RULE, { width: 2000 })
 console.log('INFO 旧规则测得：', JSON.stringify(legacy))
 check(legacy.columnWidth === 1600, '对照：旧规则视觉上也能把正文列变宽到 1600px')
